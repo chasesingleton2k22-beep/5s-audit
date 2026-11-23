@@ -1782,7 +1782,7 @@ let dashMonth           = null;      // 'YYYY-MM' the dashboard is showing; null
 let histMonth           = null;      // 'YYYY-MM' | 'all' | null (= most recent month with audits)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.10.29b';
+const APP_VERSION     = '2026.11.23';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -3579,10 +3579,13 @@ function renameP2Assembly() {
   } catch (e) { /* storage unavailable: try again next launch */ }
 }
 
-// Plant 2: March–July 2026. Plant 1: September 2026 (last month for October's two-month rule).
+// Plant 2: March–July 2026. Plant 1: September 2026 (last month for October's two-month rule)
+// and October 2026 (last month for November's — the tablet had no October Plant 1 audits stored).
 async function loadPastAuditSeed() {
   await seedPastAudits('p2', './past-audits-p2.json', 'tag5s-past-seed-p2-v1');
   await seedPastAudits('p1', './past-audits-p1.json', 'tag5s-past-seed-p1-v1');
+  await seedPastAudits('p1', './past-audits-p1-oct.json', 'tag5s-past-seed-p1-oct-v1');
+  await seedPastAudits('p2', './past-audits-p2-oct.json', 'tag5s-past-seed-p2-oct-v1'); // safety net: only fills what's missing
 }
 
 async function seedPastAudits(plant, file, FLAG) {
