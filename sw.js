@@ -1,4 +1,4 @@
-const CACHE = 'tag-5s-v21';
+const CACHE = 'tag-5s-v22';
 const ASSETS = [
   './index.html',
   './icon.svg',
