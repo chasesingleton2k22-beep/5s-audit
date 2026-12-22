@@ -902,6 +902,11 @@ body {
 .hist-folder.empty { cursor: default; color: var(--muted); border-style: dashed; }
 .hist-folder em    { font-style: normal; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-left: 6px; }
 .hist-folder-n     { font-size: .8rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.progress-box { border: 1.5px solid var(--border); border-radius: 10px; background: var(--card); padding: 10px; margin-bottom: 12px; }
+.progress-title { font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.progress-box .btn { flex: 1; font-size: .78rem; }
+.progress-note { font-size: .76rem; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+.hist-unfinished { font-size: .66rem; font-weight: 800; background: #fdecea; color: #b3261e; border-radius: 10px; padding: 2px 8px; white-space: nowrap; }
 .hist-empty {
   text-align: center;
   padding: 56px 24px;
@@ -1258,6 +1263,15 @@ body {
     <div class="hist-filter" id="hist-filter" style="display:none">
       <label for="hist-month">Showing</label>
       <select id="hist-month" onchange="setHistMonth(this.value)"></select>
+    </div>
+    <div class="progress-box">
+      <div class="progress-title">Switching devices?</div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-navy" onclick="saveProgressFile()">Save Progress File</button>
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('progress-input').click()">Load Progress File</button>
+      </div>
+      <div class="progress-note" id="progress-note">Saves this month (both plants) so another device can pick it up.</div>
+      <input type="file" id="progress-input" style="display:none" onchange="loadProgressFile(this)">
     </div>
     <button class="btn btn-amber" style="display:none" onclick="exportFullWorkbook()" id="export-full-btn" hidden>
       Export Full Workbook (All Departments)
@@ -1797,7 +1811,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22e';
+const APP_VERSION     = '2026.12.22f';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -3865,6 +3879,117 @@ async function exportAllMonths() {
   toast('All months downloaded!', 'ok');
 }
 
+// ══════════════════════════════════════════════════════════
+// PROGRESS FILE — carry this month's audits (and photos) from one device to another
+// ══════════════════════════════════════════════════════════
+function unscored(a) {
+  return a.sections.reduce((n, sec) => n + sec.items.filter(it => it.score === null || it.score === undefined).length, 0);
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result); r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(url) {
+  const [head, b64] = url.split(',');
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg' });
+}
+
+// true when the open form holds something that isn't saved yet (so re-saving never just bumps the time)
+function formHasChanges() {
+  const stored = savedId && storedAudits(activePlant).find(a => a.id === savedId);
+  return getPlantSections(activePlant, activeDept).some(sec => sec.items.some((label, i) => {
+    const c  = scores[`${sec.key}-${i}`] || {};
+    const it = stored && (stored.sections.find(x => x.key === sec.key) || { items: [] }).items[i] || {};
+    return (c.score ?? null) !== (it.score ?? null) || (c.remarks || '') !== (it.remarks || '') ||
+           (c.photos || []).join() !== (it.photos || []).join();
+  }));
+}
+
+async function saveProgressFile() {
+  // the department still open on the Audit tab is saved first, finished or not
+  const date = document.getElementById('f-date').value;
+  if (activeDept && date.slice(0, 7) === thisMonth() && formHasChanges()) {
+    saveAudit();
+  }
+  const audits = [];
+  Object.keys(PLANT_DATA).forEach(plant => storedAudits(plant)
+    .filter(a => auditMonth(a) === thisMonth())
+    .forEach(a => audits.push({ ...a, plant })));
+  if (!audits.length) { toast('Nothing audited this month yet', 'err'); return; }
+
+  const photos = [];
+  for (const a of audits) {
+    const used = new Set(a.sections.flatMap(sec => sec.items.flatMap(it => it.photos || [])));
+    if (!used.size) continue;
+    try {
+      for (const r of await idbGetByAuditId(a.id)) {
+        if (!used.has(r.id)) continue;
+        const { blob, ...rest } = r;
+        photos.push({ ...rest, data: await blobToDataUrl(blob) });
+      }
+    } catch (e) { toast('Some photos could not be packed', 'err'); }
+  }
+
+  const d = new Date(), two = n => String(n).padStart(2, '0');
+  const name = `5S-progress-${thisMonth()}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.json`;
+  const file = JSON.stringify({ app: 'tag5s-progress', savedAt: d.toISOString(), month: thisMonth(), audits, photos });
+  downloadBlob(new Blob([file], { type: 'application/json' }), name);
+  renderHistory();
+  document.getElementById('progress-note').textContent =
+    `✓ Saved ${audits.length} audit${audits.length > 1 ? 's' : ''} → ${name} (in Downloads)`;
+  toast('Progress file saved', 'ok');
+}
+
+async function loadProgressFile(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { data = null; }
+  if (!data || data.app !== 'tag5s-progress' || !Array.isArray(data.audits)) {
+    toast('That is not a 5S progress file', 'err'); return;
+  }
+
+  let added = 0, updated = 0;
+  const keptMine = [], takenIds = new Set();
+  for (const plant of Object.keys(PLANT_DATA)) {
+    const incoming = data.audits.filter(a => a.plant === plant);
+    if (!incoming.length) continue;
+    const list = storedAudits(plant);
+    incoming.forEach(a => {
+      const i = list.findIndex(x => x.id === a.id || (x.dept === a.dept && auditMonth(x) === auditMonth(a)));
+      if (i < 0) { list.unshift(a); added++; takenIds.add(a.id); return; }
+      const mine = list[i].savedAt || '', theirs = a.savedAt || '';
+      const more = unscored(list[i]) - unscored(a);   // above 0: the file's copy has more items scored
+      if (more > 0 || (more === 0 && theirs > mine))     { list[i] = a; updated++; takenIds.add(a.id); }
+      else if (more < 0 || theirs < mine) keptMine.push(a.dept);
+    });
+    try { localStorage.setItem(PLANT_DATA[plant].storageKey, JSON.stringify(list)); }
+    catch (e) { toast('Could not load — device storage is full', 'err'); return; }
+  }
+  for (const p of (data.photos || [])) {
+    if (!takenIds.has(p.auditId)) continue;
+    const { data: url, ...rest } = p;
+    try { await idbPut({ ...rest, blob: dataUrlToBlob(url) }); } catch (e) { /* the scores are already in */ }
+  }
+
+  histOpen = new Set([thisMonth()]);
+  renderHistory();
+  renderDashboard();
+  renderPrior();
+  const msg = `✓ Loaded: ${added} new, ${updated} updated` +
+    (keptMine.length ? `. Kept this device's copy of ${keptMine.join(', ')}` : '') + '.';
+  document.getElementById('progress-note').textContent = msg;
+  toast('Progress file loaded', 'ok');
+}
+
 function histCardHtml(a) {
   const pct     = a.max ? Math.round((a.total / a.max) * 100) : 0;
   const parts   = [fmtDate(a.date), fmtTime(a.time), a.auditor].filter(Boolean).map(esc);
@@ -3876,7 +4001,7 @@ function histCardHtml(a) {
         <label class="hist-check">
           <input type="checkbox" ${checked} data-id="${id}" onchange="toggleAuditSelect(this.dataset.id, this.checked)" aria-label="Select ${esc(a.dept)} audit">
         </label>
-        <div class="hist-dept">${esc(a.dept)}</div>
+        <div class="hist-dept">${esc(a.dept)}${unscored(a) ? ` <span class="hist-unfinished">${unscored(a)} not scored</span>` : ''}</div>
         <div class="hist-score-pill">${a.total}/${a.max} &bull; ${pct}%</div>
       </div>
       <div class="hist-meta">${parts.join(' &bull; ')}</div>
