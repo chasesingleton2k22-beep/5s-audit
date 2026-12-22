@@ -1569,11 +1569,12 @@ const PLANT_DATA = {
     exportSuffix:'P1',
     colWidths:   FORM_COL_WIDTHS,
     burnDepts:   P1_BURN_DEPTS,
+    // One list in Chase's walking order (12/22/2026): drives the drop-down, History and the workbook tabs
+    walkOrder:   true,
     deptGroups: [
-      { label:'Weld / Fabrication', depts:['Large Bucket 1','Large Bucket 2','Large Thumbs','Custom Fab','CTL','WL Couplers','Bushing Inst & Weld','Weld'] },
-      { label:'Burn Bay', depts:['Burn Bay 1','Burn Bay 2','Burn Bay 3'] },
-      { label:'Standard', depts:['Assembly','Machine Shop','Saw','Maintenance','Shipping'] },
-      { label:'Paint',    depts:['Paint'] },
+      { label:'Walk order', depts:['Shipping','Paint','Assembly','Weld','CTL','Bushing Inst & Weld','Custom Fab','WL Couplers',
+                                   'Large Thumbs','Maintenance','Large Bucket 1','Large Bucket 2',
+                                   'Burn Bay 3','Burn Bay 2','Burn Bay 1','Saw','Machine Shop'] },
     ],
     getSections: p1GetSections,
     checklistTypes: [
@@ -1811,7 +1812,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22f';
+const APP_VERSION     = '2026.12.22g';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -4055,7 +4056,8 @@ function renderHistory() {
     const name = m === 'nodate' ? 'No date' : monthName(m);
     if (!n) return `<div class="hist-folder empty"><span>${esc(name)}</span><span class="hist-folder-n">No audits yet</span></div>`;
     const isOpen = view.open.has(m);
-    const cards  = isOpen ? view.all.filter(a => (auditMonth(a) || 'nodate') === m).map(histCardHtml).join('') : '';
+    const mine   = view.all.filter(a => (auditMonth(a) || 'nodate') === m);
+    const cards  = isOpen ? (PLANT_DATA[activePlant].walkOrder ? sortForExport(mine) : mine).map(histCardHtml).join('') : '';
     return `<div class="hist-tab${isOpen ? ' open' : ''}">
         <button type="button" class="hist-folder" data-m="${esc(m)}" aria-expanded="${isOpen}" onclick="toggleHistMonth(this.dataset.m)">
           <span>${esc(name)}${m === now ? ' <em>this month</em>' : ''}</span>
