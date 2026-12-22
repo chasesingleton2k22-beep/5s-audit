@@ -1812,7 +1812,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22h';
+const APP_VERSION     = '2026.12.22i';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -3648,8 +3648,8 @@ function renameP2Assembly() {
 // Built from each round's completed exports in "5S COMPLETED AUDITS". ADD EACH NEW MONTH'S FILES HERE.
 // ══════════════════════════════════════════════════════════
 const RECORD_FILES = [
-  ['p1', './past-audits-p1.json'], ['p1', './past-audits-p1-oct.json'], ['p1', './past-audits-p1-nov.json'],
-  ['p2', './past-audits-p2.json'], ['p2', './past-audits-p2-sep.json'], ['p2', './past-audits-p2-oct.json'], ['p2', './past-audits-p2-nov.json'],
+  ['p1', './past-audits-p1.json'], ['p1', './past-audits-p1-oct.json'], ['p1', './past-audits-p1-nov.json'], ['p1', './past-audits-p1-dec.json'],
+  ['p2', './past-audits-p2.json'], ['p2', './past-audits-p2-sep.json'], ['p2', './past-audits-p2-oct.json'], ['p2', './past-audits-p2-nov.json'], ['p2', './past-audits-p2-dec.json'],
 ];
 const RECORDS = { p1: {}, p2: {} };   // plant → 'YYYY-MM' → dept → { item label → score }
 
