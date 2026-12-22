@@ -889,6 +889,16 @@ body {
   color: var(--muted);
   margin: 4px 2px 8px;
 }
+.hist-folder {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+  padding: 16px 14px; margin-bottom: 10px; border: 1.5px solid var(--border); border-radius: 10px;
+  background: var(--card); color: var(--navy); font-family: inherit; font-size: 1rem; font-weight: 800;
+  text-align: left; cursor: pointer;
+}
+.hist-folder.open  { border-color: var(--navy); }
+.hist-folder.empty { cursor: default; color: var(--muted); border-style: dashed; }
+.hist-folder em    { font-style: normal; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-left: 6px; }
+.hist-folder-n     { font-size: .8rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .hist-empty {
   text-align: center;
   padding: 56px 24px;
@@ -1793,10 +1803,11 @@ let pendingPhotoTarget  = null;
 const photoThumbUrls    = {}; // "sec-idx" -> [blob urls currently shown], for revocation
 let selectedAuditIds    = new Set(); // History tab bulk-select, scoped to the active plant
 let dashMonth           = null;      // 'YYYY-MM' the dashboard is showing; null = follow the current month
-let histMonth           = null;      // 'YYYY-MM' | 'all' | null (= most recent month with audits)
+let histMonth           = null;      // month the export button is for (null = this month, else newest)
+let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22';
+const APP_VERSION     = '2026.12.22b';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -1898,6 +1909,7 @@ function switchPlant(p) {
   selectedAuditIds.clear();
   dashMonth = null;
   histMonth = null;
+  histOpen  = null;
 
   applyPlantUI();
 
@@ -3263,7 +3275,7 @@ function multiAuditFilename(audits, label) {
 
 async function exportFullWorkbook() {
   const view = getHistoryView();
-  const all  = view.visible;
+  const all  = view.exportList;
   if (!all.length) { toast('No saved audits yet', 'err'); return; }
 
   const status = document.getElementById('workbook-status');
@@ -3271,7 +3283,7 @@ async function exportFullWorkbook() {
   status.textContent   = 'Building workbook…';
 
   const wb       = await buildMultiSheetWorkbook(sortForExport(all));
-  const filename = multiAuditFilename(all, view.sel === 'all' ? 'AllAudits' : 'Audits');
+  const filename = multiAuditFilename(all, 'Audits');
   const buffer   = await wb.xlsx.writeBuffer();
   const blob     = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   downloadBlob(blob, filename);
@@ -3823,22 +3835,43 @@ function confirmBulkDelete() {
 // ══════════════════════════════════════════════════════════
 // HISTORY
 // ══════════════════════════════════════════════════════════
-// Audits for the History tab, newest first, filtered to the chosen month
+// Audits for the History tab, newest first. Each month is a folder: this month is open, older ones are folded.
+function thisMonth() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 function getHistoryView() {
   const all = getAllAudits().sort(newestFirst);
   const counts = {};
   all.forEach(a => { const m = auditMonth(a) || 'nodate'; counts[m] = (counts[m] || 0) + 1; });
   const months = Object.keys(counts).sort().reverse();
+  const open = histOpen || new Set([thisMonth()]);
+  // the month the export button is for
   let sel = histMonth;
-  if (sel !== 'all' && !counts[sel]) sel = months[0] || 'all';
-  const visible = sel === 'all' ? all : all.filter(a => (auditMonth(a) || 'nodate') === sel);
-  return { all, months, counts, sel, visible };
+  if (!sel || !counts[sel]) sel = counts[thisMonth()] ? thisMonth() : (months[0] || null);
+  const monthOf = a => auditMonth(a) || 'nodate';
+  const visible = all.filter(a => open.has(monthOf(a)));      // only what is on screen can be selected
+  const exportList = all.filter(a => monthOf(a) === sel);
+  return { all, months, counts, sel, open, visible, exportList };
 }
 
-function setHistMonth(v) {
-  histMonth = v;
-  selectedAuditIds.clear(); // never let hidden audits stay selected (bulk delete safety)
-  renderHistory();
+function toggleHistMonth(m) {
+  const open = new Set(getHistoryView().open);
+  if (open.has(m)) { open.delete(m); histMonth = null; }
+  else             { open.add(m);    histMonth = m; }
+  histOpen = open;
+  renderHistory();   // drops any selection that is now folded away (bulk delete safety)
+}
+
+async function exportAllMonths() {
+  const all = getAllAudits().sort(newestFirst);
+  if (!all.length) { toast('No saved audits yet', 'err'); return; }
+  const wb     = await buildMultiSheetWorkbook(sortForExport(all));
+  const buffer = await wb.xlsx.writeBuffer();
+  downloadBlob(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+               multiAuditFilename(all, 'AllAudits'));
+  toast('All months downloaded!', 'ok');
 }
 
 function histCardHtml(a) {
@@ -3896,14 +3929,8 @@ function renderHistory() {
     return;
   }
 
-  filter.style.display = 'flex';
-  sel.innerHTML = view.months.map(m =>
-    `<option value="${m}">${esc(monthName(m))} (${view.counts[m]})</option>`).join('') +
-    `<option value="all">All months (${view.all.length})</option>`;
-  sel.value = view.sel;
-  expBtn.textContent = view.sel === 'all'
-    ? 'Export Full Workbook — All Months'
-    : `Export Full Workbook — ${monthName(view.sel)}`;
+  filter.style.display = 'none';
+  expBtn.textContent = `Export Full Workbook — ${monthName(view.sel)}`;
   const hoshinMonth = hoshinExportMonth(view);
   hoshinBtn.style.display = hoshinMonth ? 'block' : 'none';
   document.getElementById('hoshin-help').style.display = hoshinMonth ? 'block' : 'none';
@@ -3912,20 +3939,19 @@ function renderHistory() {
   if (toolbar) toolbar.style.display = 'flex';
   updateBulkBar();
 
-  if (view.sel !== 'all') {
-    wrap.innerHTML = view.visible.map(histCardHtml).join('');
-    return;
-  }
-  let html = '', lastMonth = null;
-  view.visible.forEach(a => {
-    const m = auditMonth(a) || 'nodate';
-    if (m !== lastMonth) {
-      html += `<div class="hist-month-hd">${esc(monthName(m))} · ${view.counts[m]} audit${view.counts[m] > 1 ? 's' : ''}</div>`;
-      lastMonth = m;
-    }
-    html += histCardHtml(a);
-  });
-  wrap.innerHTML = html;
+  const now = thisMonth();
+  const list = view.months.includes(now) ? view.months : [now, ...view.months];
+  wrap.innerHTML = list.map(m => {
+    const n    = view.counts[m] || 0;
+    const name = m === 'nodate' ? 'No date' : monthName(m);
+    if (!n) return `<div class="hist-folder empty"><span>${esc(name)}</span><span class="hist-folder-n">No audits yet</span></div>`;
+    const isOpen = view.open.has(m);
+    const cards  = isOpen ? view.all.filter(a => (auditMonth(a) || 'nodate') === m).map(histCardHtml).join('') : '';
+    return `<button type="button" class="hist-folder${isOpen ? ' open' : ''}" data-m="${esc(m)}" aria-expanded="${isOpen}" onclick="toggleHistMonth(this.dataset.m)">
+        <span>${esc(name)}${m === now ? ' <em>this month</em>' : ''}</span>
+        <span class="hist-folder-n">${n} audit${n > 1 ? 's' : ''} ${isOpen ? '▾' : '▸'}</span>
+      </button>${cards}`;
+  }).join('') + `<div style="text-align:center;margin-top:6px"><button type="button" class="link-btn" onclick="exportAllMonths()">Export all months</button></div>`;
 }
 
 // Finds where a saved item lives on today's checklist: by its wording first (items can move between
