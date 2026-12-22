@@ -1262,19 +1262,6 @@ body {
     <button class="btn btn-amber" style="display:none" onclick="exportFullWorkbook()" id="export-full-btn" hidden>
       Export Full Workbook (All Departments)
     </button>
-    <button class="btn btn-navy" style="width:100%;margin-bottom:10px;display:none" onclick="exportForHoshin()" id="export-hoshin-btn">
-      Export for Hoshin (both plants)
-    </button>
-    <details id="hoshin-help" style="display:none;font-size:.78rem;color:var(--muted);margin:-2px 0 10px;line-height:1.45">
-      <summary style="cursor:pointer;font-weight:700">How the Hoshin export works</summary>
-      <div style="padding:6px 2px 0">
-        Makes one file for the month shown above, both plants, laid out like the "5S- PDCA" tab in the Hoshin workbook.
-        Copy each yellow block, click the cell it names on the 5S tab, and paste <b>values only</b> (Ctrl+Shift+V).
-        Blank yellow cells are departments not audited that month. The file's "How this works" tab has the full steps,
-        how each number is calculated, and the department name mapping. It doesn't change the Hoshin workbook until you paste,
-        and the Export Full Workbook button above is separate and unchanged.
-      </div>
-    </details>
     <div id="workbook-status" style="font-size:.78rem;color:var(--muted);text-align:center;margin-bottom:10px;display:none"></div>
     <div id="select-toolbar" style="display:none;justify-content:space-between;align-items:center;margin-bottom:10px">
       <span id="bulk-count-lbl" style="font-size:.78rem;font-weight:700;color:var(--muted)"></span>
@@ -1810,7 +1797,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22c';
+const APP_VERSION     = '2026.12.22d';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -3907,7 +3894,6 @@ function renderHistory() {
   const filter = document.getElementById('hist-filter');
   const sel    = document.getElementById('hist-month');
   const expBtn = document.getElementById('export-full-btn');
-  const hoshinBtn = document.getElementById('export-hoshin-btn');
   status.style.display = 'none';
   status.textContent   = '';
 
@@ -3925,8 +3911,6 @@ function renderHistory() {
       </div>`;
     if (toolbar) toolbar.style.display = 'none';
     filter.style.display = 'none';
-    hoshinBtn.style.display = 'none';
-    document.getElementById('hoshin-help').style.display = 'none';
     expBtn.textContent = 'Export Full Workbook (All Departments)';
     updateBulkBar();
     return;
@@ -3934,10 +3918,6 @@ function renderHistory() {
 
   filter.style.display = 'none';
   expBtn.textContent = `Export Full Workbook — ${monthName(view.sel)}`;
-  const hoshinMonth = hoshinExportMonth(view);
-  hoshinBtn.style.display = hoshinMonth ? 'block' : 'none';
-  document.getElementById('hoshin-help').style.display = hoshinMonth ? 'block' : 'none';
-  if (hoshinMonth) hoshinBtn.textContent = `Export for Hoshin — ${monthName(hoshinMonth)} (both plants)`;
 
   if (toolbar) toolbar.style.display = 'flex';
   updateBulkBar();
