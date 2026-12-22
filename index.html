@@ -895,7 +895,10 @@ body {
   background: var(--card); color: var(--navy); font-family: inherit; font-size: 1rem; font-weight: 800;
   text-align: left; cursor: pointer;
 }
-.hist-folder.open  { border-color: var(--navy); }
+.hist-tab { border: 1.5px solid var(--border); border-radius: 10px; background: var(--card); margin-bottom: 10px; padding: 0 10px 10px; }
+.hist-tab.open { border-color: var(--navy); }
+.hist-tab .hist-folder { border: none; background: none; margin: 0; padding: 14px 4px 10px; }
+.hist-tab-export { width: 100%; padding-top: 10px; padding-bottom: 10px; font-size: .78rem; }
 .hist-folder.empty { cursor: default; color: var(--muted); border-style: dashed; }
 .hist-folder em    { font-style: normal; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-left: 6px; }
 .hist-folder-n     { font-size: .8rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
@@ -1256,7 +1259,7 @@ body {
       <label for="hist-month">Showing</label>
       <select id="hist-month" onchange="setHistMonth(this.value)"></select>
     </div>
-    <button class="btn btn-amber" style="width:100%;margin-bottom:10px" onclick="exportFullWorkbook()" id="export-full-btn">
+    <button class="btn btn-amber" style="display:none" onclick="exportFullWorkbook()" id="export-full-btn" hidden>
       Export Full Workbook (All Departments)
     </button>
     <button class="btn btn-navy" style="width:100%;margin-bottom:10px;display:none" onclick="exportForHoshin()" id="export-hoshin-btn">
@@ -1807,7 +1810,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22b';
+const APP_VERSION     = '2026.12.22c';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -3273,9 +3276,9 @@ function multiAuditFilename(audits, label) {
   return `${year}-${month}-${label}${suffix}.xlsx`;
 }
 
-async function exportFullWorkbook() {
+async function exportFullWorkbook(month) {
   const view = getHistoryView();
-  const all  = view.exportList;
+  const all  = month ? view.all.filter(a => (auditMonth(a) || 'nodate') === month) : view.exportList;
   if (!all.length) { toast('No saved audits yet', 'err'); return; }
 
   const status = document.getElementById('workbook-status');
@@ -3947,10 +3950,13 @@ function renderHistory() {
     if (!n) return `<div class="hist-folder empty"><span>${esc(name)}</span><span class="hist-folder-n">No audits yet</span></div>`;
     const isOpen = view.open.has(m);
     const cards  = isOpen ? view.all.filter(a => (auditMonth(a) || 'nodate') === m).map(histCardHtml).join('') : '';
-    return `<button type="button" class="hist-folder${isOpen ? ' open' : ''}" data-m="${esc(m)}" aria-expanded="${isOpen}" onclick="toggleHistMonth(this.dataset.m)">
-        <span>${esc(name)}${m === now ? ' <em>this month</em>' : ''}</span>
-        <span class="hist-folder-n">${n} audit${n > 1 ? 's' : ''} ${isOpen ? '▾' : '▸'}</span>
-      </button>${cards}`;
+    return `<div class="hist-tab${isOpen ? ' open' : ''}">
+        <button type="button" class="hist-folder" data-m="${esc(m)}" aria-expanded="${isOpen}" onclick="toggleHistMonth(this.dataset.m)">
+          <span>${esc(name)}${m === now ? ' <em>this month</em>' : ''}</span>
+          <span class="hist-folder-n">${n} audit${n > 1 ? 's' : ''} ${isOpen ? '▾' : '▸'}</span>
+        </button>
+        <button type="button" class="btn btn-amber hist-tab-export" data-m="${esc(m)}" onclick="exportFullWorkbook(this.dataset.m)">Export Full Workbook — ${esc(name)}</button>
+      </div>${cards}`;
   }).join('') + `<div style="text-align:center;margin-top:6px"><button type="button" class="link-btn" onclick="exportAllMonths()">Export all months</button></div>`;
 }
 
