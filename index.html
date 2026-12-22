@@ -1797,7 +1797,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22d';
+const APP_VERSION     = '2026.12.22e';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
@@ -3664,8 +3664,6 @@ async function loadMonthRecords() {
 // ══════════════════════════════════════════════════════════
 // LAST TIME — while auditing: the department's last score, and on each line the times it scored below 3
 // ══════════════════════════════════════════════════════════
-const PRIOR_MAX = 3;   // most past misses shown on one line
-
 function renderPrior() {
   const top = document.getElementById('last-score');
   if (!top) return;
@@ -3684,15 +3682,18 @@ function renderPrior() {
     `<span class="ls-sub">${low ? `${low} item${low > 1 ? 's' : ''} below ${OPP_THRESHOLD}` : `Nothing below ${OPP_THRESHOLD}`}</span>`;
   top.hidden = false;
 
-  const misses = {};   // item label → [[month, score, note], ...] newest first
-  past.forEach(([m, a]) => a.sections.forEach(sec => sec.items.forEach(it => {
-    if (isLow(it)) (misses[normLabel(it.label)] = misses[normLabel(it.label)] || []).push([m, it.score, (it.remarks || '').trim()]);
-  })));
+  // Under each line: only last month's miss and its note (nothing if it wasn't below the threshold last month)
+  const prevKey = shiftMonth(month, -1);
+  if (lm !== prevKey) return;   // not audited last month
+  const misses = {};            // item label → [score, note]
+  last.sections.forEach(sec => sec.items.forEach(it => {
+    if (isLow(it)) misses[normLabel(it.label)] = [it.score, (it.remarks || '').trim()];
+  }));
   getPlantSections(activePlant, activeDept).forEach(sec => sec.items.forEach((label, i) => {
-    const list = misses[normLabel(label)], el = document.getElementById(`pr-${sec.key}-${i}`);
-    if (!list || !el) return;
-    el.innerHTML = list.slice(0, PRIOR_MAX).map(([m, sc, note]) =>
-      `<div class="prior-row${m === lm ? ' latest' : ''}"><b>${esc(monthAbbr(m))}: ${sc}</b>${note ? `<span>${esc(note)}</span>` : ''}</div>`).join('');
+    const miss = misses[normLabel(label)], el = document.getElementById(`pr-${sec.key}-${i}`);
+    if (!miss || !el) return;
+    const [sc, note] = miss;
+    el.innerHTML = `<div class="prior-row latest"><b>${esc(monthAbbr(prevKey))}: ${sc}</b>${note ? `<span>${esc(note)}</span>` : ''}</div>`;
     el.hidden = false;
   }));
 }
