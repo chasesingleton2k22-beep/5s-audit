@@ -525,6 +525,16 @@ body {
 .field { margin-bottom: 10px; }
 .tm-status { margin: 2px 0 4px; padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; background: #e8f5e9; color: #1b5e20; }
 .tm-status.warn { background: #fff4e5; color: #8a4b00; }
+/* Last time this department was audited, and past misses on each line */
+.last-score { display: flex; align-items: baseline; gap: 10px; margin: 2px 0 6px; padding: 9px 12px; border-radius: 8px; background: var(--navy); color: #fff; }
+.last-score[hidden], .prior[hidden] { display: none; }
+.last-score .ls-lbl { font-size: 14px; font-weight: 600; }
+.last-score .ls-val { font-size: 24px; font-weight: 800; line-height: 1; color: var(--amber); }
+.last-score .ls-sub { margin-left: auto; font-size: 14px; font-weight: 600; }
+.prior { margin: -4px 0 10px; }
+.prior-row { display: flex; gap: 8px; padding: 5px 9px; margin-bottom: 3px; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 14px; line-height: 1.35; }
+.prior-row b { flex: none; }
+.prior-row.latest { background: #fee2e2; color: #991b1b; }
 .field:last-child { margin-bottom: 0; }
 .field label {
   display: block;
@@ -1184,6 +1194,7 @@ body {
             <input type="time" id="f-time">
           </div>
         </div>
+        <div id="last-score" class="last-score" hidden></div>
         <div id="tm-status" class="tm-status" hidden></div>
       </div>
     </div>
@@ -1785,9 +1796,10 @@ let dashMonth           = null;      // 'YYYY-MM' the dashboard is showing; null
 let histMonth           = null;      // 'YYYY-MM' | 'all' | null (= most recent month with audits)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.21b';
+const APP_VERSION     = '2026.12.22';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
+const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
 const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MONTH_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -1810,14 +1822,13 @@ const MONTH_FULL = ['January','February','March','April','May','June','July','Au
 })();
 
 (function init() {
-  document.getElementById('f-date').addEventListener('change', () => reapplyTwoMonthRule());
+  document.getElementById('f-date').addEventListener('change', () => { reapplyTwoMonthRule(); renderPrior(); });
   mergeWeldDepts();
   renameP2Assembly();
   setFormDateTimeToNow();
   applyPlantUI();
   renderDashboard();
   gcOrphanPhotos();
-  loadPastAuditSeed();
   setTimeout(loadMonthRecords, 0);   // after the whole script has run (RECORD_FILES / RECORDS are declared further down)
   // ask the browser not to clear this app's saved audits when space runs low
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { }
@@ -2309,8 +2320,8 @@ function startAuditFor(dept) {
   const go = () => {
     switchTab('audit');
     document.getElementById('f-dept').value = dept;
+    setFormDateTimeToNow();   // before the form is drawn: "last month" depends on the date
     applyDeptChange();
-    setFormDateTimeToNow();
     window.scrollTo(0, 0);
   };
   if (hasUnsavedWork() && activeDept !== dept) {
@@ -2476,6 +2487,7 @@ function renderSections() {
     hideAuditButtons();
     document.getElementById('total-box').style.display = 'none';
     document.getElementById('sticky-score').classList.remove('visible');
+    renderPrior();
     return;
   }
 
@@ -2491,6 +2503,7 @@ function renderSections() {
         <div class="audit-item">
           <div class="item-num">Item ${i + 1}</div>
           <div class="item-label">${item}</div>
+          <div class="prior" id="pr-${sec.key}-${i}" hidden></div>
           <div class="score-row" id="sr-${sec.key}-${i}">
             ${[0,1,2,3,4,5].map(n => `
               <button class="score-btn" onclick="setScore('${sec.key}',${i},${n})">${n}</button>
@@ -2526,6 +2539,7 @@ function renderSections() {
   document.getElementById('sticky-dept-name').textContent = activeDept;
   document.getElementById('sticky-score').classList.add('visible');
 
+  renderPrior();
   recalcTotals();
 }
 
@@ -2639,7 +2653,7 @@ function twoMonthContext() {
     const v = it.raw !== undefined && it.raw !== null ? it.raw : it.score;
     if (v !== null && v !== undefined) byLabel[normLabel(it.label)] = v;
   }));
-  return { byLabel, prev, month, source: last ? 'tablet' : 'records' };
+  return { byLabel, prev, month, source: last && !last.record ? 'tablet' : 'records' };
 }
 
 // One line under the date: where last month's scores come from — or a warning that there are none
@@ -2881,11 +2895,12 @@ function saveAudit() {
     savedAt: new Date().toISOString(),
   };
 
-  const all = getAllAudits();
+  const all = storedAudits(activePlant);
   const idx = all.findIndex(a => a.id === id);
-  if (idx >= 0 && all[idx].period && all[idx].date === audit.date) {
-    audit.period   = all[idx].period;
-    audit.imported = all[idx].imported;
+  const was = idx >= 0 ? all[idx] : recordAudits[activePlant].find(a => a.id === id);
+  if (was && was.period && was.date === audit.date) {
+    audit.period   = was.period;
+    audit.imported = was.imported;
   }
   if (idx >= 0) all[idx] = audit; else all.unshift(audit);
   if (!writeAudits(all)) return;
@@ -2912,20 +2927,22 @@ function writeAudits(list) {
   }
 }
 
-function getAuditsFor(plant) {
+// Only what is saved on this tablet (use this one before writing back to storage)
+function storedAudits(plant) {
   try {
     const data = JSON.parse(localStorage.getItem(PLANT_DATA[plant].storageKey) || '[]');
     return data.map(a => ({ plant, ...a }));
   } catch { return []; }
 }
 
-function getAllAudits() {
-  const key = PLANT_DATA[activePlant].storageKey;
-  try {
-    const data = JSON.parse(localStorage.getItem(key) || '[]');
-    return data.map(a => ({ plant: activePlant, ...a }));
-  } catch { return []; }
+// The tablet's audits, plus the official record of every department/month the tablet doesn't have
+function getAuditsFor(plant) {
+  const mine = storedAudits(plant);
+  const have = new Set(mine.map(a => `${a.dept}|${auditMonth(a)}`));
+  return mine.concat(recordAudits[plant].filter(a => !have.has(`${a.dept}|${a.period}`)));
 }
+
+function getAllAudits() { return getAuditsFor(activePlant); }
 
 // ══════════════════════════════════════════════════════════
 // EXCEL EXPORT
@@ -3615,7 +3632,7 @@ function renameP2Assembly() {
 // ══════════════════════════════════════════════════════════
 const RECORD_FILES = [
   ['p1', './past-audits-p1.json'], ['p1', './past-audits-p1-oct.json'], ['p1', './past-audits-p1-nov.json'],
-  ['p2', './past-audits-p2.json'], ['p2', './past-audits-p2-oct.json'], ['p2', './past-audits-p2-nov.json'],
+  ['p2', './past-audits-p2.json'], ['p2', './past-audits-p2-sep.json'], ['p2', './past-audits-p2-oct.json'], ['p2', './past-audits-p2-nov.json'],
 ];
 const RECORDS = { p1: {}, p2: {} };   // plant → 'YYYY-MM' → dept → { item label → score }
 
@@ -3631,55 +3648,99 @@ async function loadMonthRecords() {
           if (score !== null && score !== undefined) byLabel[normLabel(label)] = score;
         }));
         month[s.dept] = byLabel;
+        recordAudits[plant].push(buildRecordAudit(plant, s));
       });
     } catch (e) { /* offline before the first visit: the tablet's own audits still work */ }
   }));
+  repairCopiedAudits();
   if (activeDept) reapplyTwoMonthRule(); else updateTwoMonthStatus();
+  renderPrior();
+  renderDashboard();
+  if (document.getElementById('hist-wrap').children.length) renderHistory();
 }
 
-// Plant 2: March–July 2026. Plant 1: September 2026 (last month for October's two-month rule)
-// and October 2026 (last month for November's — the tablet had no October Plant 1 audits stored).
-async function loadPastAuditSeed() {
-  await seedPastAudits('p2', './past-audits-p2.json', 'tag5s-past-seed-p2-v1');
-  await seedPastAudits('p1', './past-audits-p1.json', 'tag5s-past-seed-p1-v1');
-  await seedPastAudits('p1', './past-audits-p1-oct.json', 'tag5s-past-seed-p1-oct-v1');
-  await seedPastAudits('p2', './past-audits-p2-oct.json', 'tag5s-past-seed-p2-oct-v1'); // safety net: only fills what's missing
+// ══════════════════════════════════════════════════════════
+// LAST TIME — while auditing: the department's last score, and on each line the times it scored below 3
+// ══════════════════════════════════════════════════════════
+const PRIOR_MAX = 3;   // most past misses shown on one line
+
+function renderPrior() {
+  const top = document.getElementById('last-score');
+  if (!top) return;
+  const date  = document.getElementById('f-date').value;
+  const month = (date || currentMonthKey()).slice(0, 7);
+  document.querySelectorAll('.prior').forEach(el => { el.hidden = true; el.innerHTML = ''; });
+  if (!activeDept) { top.hidden = true; return; }
+  const byMonth = latestByMonth(getAllAudits().filter(a => a.dept === activeDept && a.id !== savedId));
+  const past = Object.keys(byMonth).filter(m => m < month).sort().reverse().map(m => [m, byMonth[m][activeDept]]);
+  if (!past.length) { top.hidden = true; return; }
+
+  const [lm, last] = past[0];
+  const isLow = it => it.score !== null && it.score !== undefined && it.score < OPP_THRESHOLD;
+  const low = last.sections.reduce((n, sec) => n + sec.items.filter(isLow).length, 0);
+  top.innerHTML = `<span class="ls-lbl">${esc(monthName(lm))}</span><span class="ls-val">${auditAvg(last).toFixed(1)}</span>` +
+    `<span class="ls-sub">${low ? `${low} item${low > 1 ? 's' : ''} below ${OPP_THRESHOLD}` : `Nothing below ${OPP_THRESHOLD}`}</span>`;
+  top.hidden = false;
+
+  const misses = {};   // item label → [[month, score, note], ...] newest first
+  past.forEach(([m, a]) => a.sections.forEach(sec => sec.items.forEach(it => {
+    if (isLow(it)) (misses[normLabel(it.label)] = misses[normLabel(it.label)] || []).push([m, it.score, (it.remarks || '').trim()]);
+  })));
+  getPlantSections(activePlant, activeDept).forEach(sec => sec.items.forEach((label, i) => {
+    const list = misses[normLabel(label)], el = document.getElementById(`pr-${sec.key}-${i}`);
+    if (!list || !el) return;
+    el.innerHTML = list.slice(0, PRIOR_MAX).map(([m, sc, note]) =>
+      `<div class="prior-row${m === lm ? ' latest' : ''}"><b>${esc(monthAbbr(m))}: ${sc}</b>${note ? `<span>${esc(note)}</span>` : ''}</div>`).join('');
+    el.hidden = false;
+  }));
 }
 
-async function seedPastAudits(plant, file, FLAG) {
-  try {
-    if (localStorage.getItem(FLAG)) return;
-    const res = await fetch(file, { cache: 'no-store' });
-    if (!res.ok) return;
-    const seed = await res.json();
-    const key = PLANT_DATA[plant].storageKey;
-    const raw = JSON.parse(localStorage.getItem(key) || '[]');
-    const have = new Set(raw.map(a => `${a.dept}|${auditMonth(a)}`));
-    const fresh = [];
-    seed.forEach(s => {
-      if (have.has(`${s.dept}|${s.period}`)) return;
-      const appSecs = getPlantSections(plant, s.dept);
-      let total = 0, max = 0;
-      const sections = s.sections.map((sec, si) => {
-        const items = sec.items.map(([label, score, remarks]) => {
-          if (score !== null) total += score;
-          max += 5;
-          return { label, score, remarks: remarks || '', photos: [] };
-        });
-        const app = appSecs[si];
-        const same = app && app.items.length === items.length; // keeps the audit openable in View / Edit
-        return { key: same ? app.key : `imp${si}`, label: same ? app.label : sec.label, items };
-      });
-      fresh.push({
-        id: `past-${plant}-${s.period}-${s.dept}`.replace(/\s+/g, '_'),
-        plant, dept: s.dept, auditor: s.auditor, date: s.date, time: s.time,
-        period: s.period, imported: true, sections, total, max, savedAt: new Date().toISOString(),
-      });
+// One official audit, rebuilt the way it was saved. The files hold the TAPPED score plus the export's remark, so a
+// "Scored 3 → 4" item counts as a 4 again here and the score matches the Hoshin workbook.
+function buildRecordAudit(plant, s) {
+  const appSecs = getPlantSections(plant, s.dept);
+  let total = 0, max = 0;
+  const sections = s.sections.map((sec, si) => {
+    const items = sec.items.map(([label, tapped, remark]) => {
+      const text = remark || '';
+      const flip = text.match(/Scored 3 → 4 \(two-month rule: ([^)]*)\)/);
+      const kept = /Kept at 3 \(two-month rule not applied\)/.test(text);
+      const it = { label, score: flip ? 4 : tapped, raw: tapped, photos: [],
+        remarks: text.replace(/(?:\s·\s)?(?:Scored 3 → 4 \(two-month rule: [^)]*\)|Kept at 3 \(two-month rule not applied\))/, '').trim() };
+      if (flip) it.bump = flip[1];
+      if (kept) { it.keep3 = true; it.kept = true; }
+      if (it.score !== null) total += it.score;
+      max += 5;
+      return it;
     });
-    if (fresh.length) localStorage.setItem(key, JSON.stringify(raw.concat(fresh)));
-    localStorage.setItem(FLAG, '1');
-    if (fresh.length) { renderDashboard(); if (typeof renderHistory === 'function') renderHistory(); }
-  } catch (e) { /* offline or storage full: try again next launch */ }
+    const app = appSecs[si];
+    const same = app && app.items.length === items.length; // keeps the audit openable in View / Edit
+    return { key: same ? app.key : `imp${si}`, label: same ? app.label : sec.label, items };
+  });
+  return {
+    id: `past-${plant}-${s.period}-${s.dept}`.replace(/\s+/g, '_'),
+    plant, dept: s.dept, auditor: s.auditor, date: s.date, time: s.time,
+    period: s.period, imported: true, record: true, sections, total, max,
+  };
+}
+
+// Audits an older version copied onto the tablet were saved without their 3 → 4 flips, so their scores read low
+// (Plant 1 October showed 2.8, really 3.4). Put the official version in. Anything he re-saved himself is left alone.
+function repairCopiedAudits() {
+  ['p1', 'p2'].forEach(plant => {
+    try {
+      const key  = PLANT_DATA[plant].storageKey;
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      let n = 0;
+      list.forEach(a => {
+        if (!a.imported || a.sections.some(sec => sec.items.some(it => it.raw !== undefined))) return;
+        const rec = recordAudits[plant].find(r => r.dept === a.dept && r.period === a.period);
+        if (!rec) return;
+        a.sections = rec.sections; a.total = rec.total; a.max = rec.max; n++;
+      });
+      if (n) localStorage.setItem(key, JSON.stringify(list));
+    } catch (e) { /* storage unavailable: try again next launch */ }
+  });
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3727,8 +3788,8 @@ async function exportSelected() {
 }
 
 function openBulkDeleteDlg() {
-  const selected = getSelectedAudits();
-  if (!selected.length) { toast('No audits selected', 'err'); return; }
+  const selected = getSelectedAudits().filter(a => !a.record);
+  if (!selected.length) { toast(selectedAuditIds.size ? 'Those are official records — nothing on this tablet to delete' : 'No audits selected', 'err'); return; }
 
   document.getElementById('bulk-delete-count').textContent = selected.length;
   document.getElementById('bulk-delete-input').value = '';
@@ -3745,11 +3806,11 @@ function onBulkDeleteInput(val) {
 }
 
 function confirmBulkDelete() {
-  const selected = getSelectedAudits();
+  const selected = getSelectedAudits().filter(a => !a.record);
   if (!selected.length) { closeBulkDeleteDlg(); return; }
 
   const idsToDelete = new Set(selected.map(a => a.id));
-  const remaining   = getAllAudits().filter(a => !idsToDelete.has(a.id));
+  const remaining   = storedAudits(activePlant).filter(a => !idsToDelete.has(a.id));
   if (!writeAudits(remaining)) { closeBulkDeleteDlg(); return; }
   selected.forEach(a => deletePhotosByAuditId(a.id));
 
@@ -3798,7 +3859,7 @@ function histCardHtml(a) {
       <div class="hist-actions">
         <button class="btn-sm btn-sm-amber"   data-id="${id}" onclick="exportById(this.dataset.id)">Export Excel</button>
         <button class="btn-sm btn-sm-outline" data-id="${id}" onclick="loadAudit(this.dataset.id)">View / Edit</button>
-        <button class="btn-sm btn-sm-red"     data-id="${id}" onclick="confirmDelete(this.dataset.id)">Delete</button>
+        ${a.record ? '' : `<button class="btn-sm btn-sm-red"     data-id="${id}" onclick="confirmDelete(this.dataset.id)">Delete</button>`}
       </div>
     </div>`;
 }
@@ -3945,7 +4006,7 @@ function loadAudit(id) {
 }
 
 function deleteAudit(id) {
-  const all = getAllAudits();
+  const all = storedAudits(activePlant);
   const remaining = all.filter(a => a.id !== id);
   if (!writeAudits(remaining)) return;
   deletePhotosByAuditId(id);
@@ -4022,7 +4083,7 @@ if ('serviceWorker' in navigator) {
   // Fires once a newly-installed service worker takes control (sw.js calls
   // skipWaiting + clients.claim, so this happens automatically after install).
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (swReloadTriggered) return;
+    if (swReloadTriggered || hasUnsavedWork()) return;   // never reload over a half-done audit; the update shows next time the app opens
     swReloadTriggered = true;
     toast('Update installed! Reloading…', 'ok');
     setTimeout(() => window.location.reload(), 600);

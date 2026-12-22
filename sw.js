@@ -1,4 +1,4 @@
-const CACHE = 'tag-5s-v22';
+const CACHE = 'tag-5s-v23';
 const ASSETS = [
   './index.html',
   './icon.svg',
@@ -7,6 +7,7 @@ const ASSETS = [
   './past-audits-p1-oct.json',
   './past-audits-p1-nov.json',
   './past-audits-p2.json',
+  './past-audits-p2-sep.json',
   './past-audits-p2-oct.json',
   './past-audits-p2-nov.json',
   'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'
