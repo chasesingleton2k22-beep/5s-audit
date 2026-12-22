@@ -1548,11 +1548,11 @@ const PLANT_DATA = {
     exportSuffix:'P2',
     colWidths:   FORM_COL_WIDTHS,
     burnDepts:   P2_BURN_DEPTS,
+    walkOrder:   true,
     deptGroups: [
-      { label:'Standard', depts:['Shipping','Thumb Assembly','Maintenance','Saw','Press and Strip Tables','Machine Shop','Install','Kitting'] },
-      { label:'Weld',     depts:['Couplers','Thumbs','QH Bucket','Pin On Bucket','Specialty Bucket','Cobot'] },
-      { label:'Paint',    depts:['Paint'] },
-      { label:'Burn Bay', depts:['Burn Bay 1','Burn Bay 2','Burn Bay 3'] },
+      { label:'Walk order', depts:['Shipping','Thumb Assembly','Paint','Couplers','Thumbs','Saw','Maintenance','Machine Shop',
+                                   'QH Bucket','Pin On Bucket','Specialty Bucket','Cobot','Press and Strip Tables','Kitting',
+                                   'Burn Bay 1','Burn Bay 2','Burn Bay 3','Install'] },
     ],
     getSections: p2GetSections,
     checklistTypes: [
@@ -1812,7 +1812,7 @@ let histMonth           = null;      // month the export button is for (null = t
 let histOpen            = null;      // Set of months unfolded in History (null = just this month)
 
 // Bump on every deploy — "Check for Update" compares this against the live copy.
-const APP_VERSION     = '2026.12.22g';
+const APP_VERSION     = '2026.12.22h';
 const SCORE_GOAL      = 3.0;  // plant-wide monthly target (matches the 5S scorecard goal line)
 const OPP_THRESHOLD   = 3;    // an item scored below this counts as a 5S opportunity (plant standard)
 const recordAudits = { p1: [], p2: [] };   // filled by loadMonthRecords(): official past audits, read-only
